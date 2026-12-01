@@ -1163,8 +1163,8 @@ def center_time(energy_decay_curve):
     return center_time
 
 
-def interaural_cross_correlation(
-        binaural_rir, time_range="early", max_lag=1e-3):
+def interaural_cross_correlation_coefficient(
+        brir, caxis=-1, time_range=(0, None), max_lag=1e-3):
     r"""
     Calculate the interaural cross-correlation coefficient (IACC).
 
@@ -1201,30 +1201,34 @@ def interaural_cross_correlation(
 
     Parameters
     ----------
-    binaural_rir : pyfar.Signal
-        Binaural room impulse response. The last channel axis must have
-        size 2 (left, right), i.e. ``cshape = (..., 2)``. Frequency
+    brir : pyfar.Signal
+        Binaural room impulse response with ``cshape = (..., 2, ...)``.
+        The channel axis given by `caxis` must have size 2, with the
+        left ear at index 0 and the right ear at index 1. Frequency
         filtering must be applied beforehand.
-    time_range : str or tuple, optional
-        Integration interval :math:`[t_1, t_2]` in seconds.
-
-        ``'early'``
-            0 to 80 ms (:math:`\mathrm{IACC}_E`), default.
-        ``'late'``
-            80 ms to the end of the signal
-            (:math:`\mathrm{IACC}_L`). The signal must extend
-            sufficiently beyond the reverberation time.
-        tuple
-            Custom interval ``(t1, t2)``. If ``t2=None``, integration
-            continues to the end of the signal.
+    caxis : int, optional
+        Index of the binaural channel axis of `brir` (left, right).
+        Negative indices count from the last channel axis. The default
+        is ``-1``.
+    time_range : tuple, optional
+        Integration interval ``(t1, t2)`` in seconds. If ``t2`` is
+        ``None``, integration continues to the end of the signal. The
+        default ``(0, None)`` uses the entire BRIR. ISO 3382-1 defines
+        the following intervals:
+        ``(0, 0.08)``
+            Early IACC (:math:`\mathrm{IACC}_E`), 0 to 80 ms.
+        ``(0.08, None)``
+            Late IACC (:math:`\mathrm{IACC}_L`), 80 ms to the end of
+            the signal. The signal must extend sufficiently beyond the
+            reverberation time.
     max_lag : float, optional
         Maximum lag :math:`|\tau|` in seconds. Defaults to 1 ms.
 
     Returns
     -------
     iacc : numpy.ndarray
-        IACC in the range [0, 1], shaped according to
-        ``binaural_rir.cshape[:-1]``.
+        IACC in the range [0, 1]. The shape equals ``brir.cshape`` with
+        the axis `caxis` removed.
 
     References
     ----------
@@ -1232,37 +1236,37 @@ def interaural_cross_correlation(
                   parameters - Part 1: Performance spaces. Geneva, Switzerland:
                   International Organization for Standardization.
     """
-    if not isinstance(binaural_rir, pf.Signal):
-        raise TypeError("binaural_rir must be a pyfar.Signal.")
-    if binaural_rir.cshape[-1] != 2:
-        raise ValueError("The last channel axis must have size 2.")
+    if not isinstance(brir, pf.Signal):
+        raise TypeError("brir must be a pyfar.Signal.")
+    n_caxes = len(brir.cshape)
+    if not isinstance(caxis, (int, np.integer)) or isinstance(caxis, bool):
+        raise TypeError("caxis must be an integer.")
+    if not -n_caxes <= caxis < n_caxes:
+        raise ValueError(
+            f"caxis must be in the range [{-n_caxes}, {n_caxes - 1}].")
+    caxis = int(caxis) % n_caxes
+    if brir.cshape[caxis] != 2:
+        raise ValueError(
+            "The binaural channel axis given by caxis must have size 2.")
     if not np.isfinite(max_lag) or max_lag < 0:
         raise ValueError("max_lag must be finite and non-negative.")
 
-    # integration limits [t1, t2] in seconds according to ISO 3382-1,
+    # integration limits [t1, t2] in seconds
     # t2 = None means integration up to the end of the signal
-    ranges = {"early": (0, 0.08), "late": (0.08, None)}
-    if isinstance(time_range, str):
-        if time_range not in ranges:
-            raise ValueError(
-                f"time_range must be one of {list(ranges)} or a tuple "
-                "(t1, t2).")
-        t1, t2 = ranges[time_range]
-    elif isinstance(time_range, tuple) and len(time_range) == 2:
-        t1, t2 = time_range
-    else:
-        raise ValueError("Invalid time_range.")
+    if not isinstance(time_range, tuple) or len(time_range) != 2:
+        raise ValueError("time_range must be a tuple (t1, t2).")
+    t1, t2 = time_range
 
-    start = int(np.ceil(t1 * binaural_rir.sampling_rate))
-    stop = (binaural_rir.n_samples if t2 is None
-            else int(np.ceil(t2 * binaural_rir.sampling_rate)))
-    if not 0 <= start < stop <= binaural_rir.n_samples:
+    start = int(np.ceil(t1 * brir.sampling_rate))
+    stop = (brir.n_samples if t2 is None
+            else int(np.ceil(t2 * brir.sampling_rate)))
+    if not 0 <= start < stop <= brir.n_samples:
         raise ValueError("Invalid integration interval.")
 
     # split into left and right ear and restrict both to [t1, t2]
-    left, right = binaural_rir[..., 0], binaural_rir[..., 1]
-    left.time = left.time[..., start:stop]
-    right.time = right.time[..., start:stop]
+    time = np.moveaxis(brir.time, caxis, -2)[..., start:stop]
+    left = pf.Signal(time[..., 0, :], brir.sampling_rate)
+    right = pf.Signal(time[..., 1, :], brir.sampling_rate)
 
     # denominator of the IACF: product of the energies of both ears
     energy = np.sum(left.time**2, axis=-1) * np.sum(right.time**2, axis=-1)
@@ -1277,4 +1281,5 @@ def interaural_cross_correlation(
 
     iacc = np.max(np.abs(corr.time[..., lag_mask]), axis=-1) / np.sqrt(energy)
 
-    return np.clip(iacc, 0, 1).reshape(binaural_rir.cshape[:-1])
+    return np.clip(iacc, 0, 1).reshape(
+        brir.cshape[:caxis] + brir.cshape[caxis + 1:])

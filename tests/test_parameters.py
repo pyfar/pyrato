@@ -17,7 +17,7 @@ from pyrato.parameters import modulation_transfer_function
 from pyrato.parameters import _sti_calc
 from pyrato.parameters import _ambient_noise_correction
 from pyrato.parameters import center_time
-from pyrato.parameters import interaural_cross_correlation
+from pyrato.parameters import interaural_cross_correlation_coefficient
 # parameter clarity tests
 @pytest.mark.parametrize(
     ("energy", "expected_shape"),
@@ -1507,40 +1507,57 @@ def test_center_time_nan_tail_returns_finite_result(make_edc):
     assert np.all(np.isfinite(result))
 
 @pytest.mark.parametrize(
-    ("cshape", "expected_shape"),
+    ("cshape", "caxis", "expected_shape"),
     [
         # single binaural pair
-        ((), ()),
+        ((2,), -1, ()),
         # three binaural pairs
-        ((3,), (3,)),
+        ((3, 2), -1, (3,)),
         # 2x3 binaural pairs
-        ((2, 3), (2, 3)),
+        ((2, 3, 2), -1, (2, 3)),
+        # binaural axis first
+        ((2, 3), 0, (3,)),
+        # binaural axis in the middle, positive and negative index
+        ((3, 2, 4), 1, (3, 4)),
+        ((3, 2, 4), -2, (3, 4)),
+        # numpy integer as caxis
+        ((3, 2, 4), np.int64(1), (3, 4)),
     ],
 )
-def test_iacc_returns_correct_shape_and_range(cshape, expected_shape):
-    """Return shape cshape[:-1] and values within [0, 1]."""
+def test_iacc_returns_correct_shape_and_range(cshape, caxis, expected_shape):
+    """Return shape cshape without caxis and values within [0, 1]."""
     brir = pf.signals.noise(
-        4800, rms=np.ones((*cshape, 2)), sampling_rate=44100, seed=0)
-    result = interaural_cross_correlation(brir)
+        4800, rms=np.ones(cshape), sampling_rate=44100, seed=0)
+    result = interaural_cross_correlation_coefficient(brir, caxis=caxis)
     assert result.shape == expected_shape
     assert np.all((result >= 0) & (result <= 1))
 
 def test_iacc_rejects_non_signal_input():
     """Reject input that is not a pyfar.Signal, e.g. pyfar.TimeData."""
     brir = pf.TimeData(np.ones((2, 100)), np.arange(100) / 1000)
-    expected_error_message = "binaural_rir must be a pyfar.Signal."
+    expected_error_message = "brir must be a pyfar.Signal."
 
     with pytest.raises(TypeError, match=re.escape(expected_error_message)):
-        interaural_cross_correlation(brir)
+        interaural_cross_correlation_coefficient(brir)
 
-@pytest.mark.parametrize("n_channels", [1, 3])
-def test_iacc_rejects_wrong_number_of_ears(n_channels):
-    """Reject signals whose last channel axis is not of size 2."""
-    brir = pf.Signal(np.ones((n_channels, 4800)), 44100)
-    expected_error_message = "The last channel axis must have size 2."
+@pytest.mark.parametrize(
+    ("cshape", "caxis"),
+    [
+        # default caxis = -1 with one or three ears
+        ((1,), -1),
+        ((3,), -1),
+        # caxis pointing to an axis of size 3
+        ((3, 2), 0),
+    ],
+)
+def test_iacc_rejects_wrong_number_of_ears(cshape, caxis):
+    """Reject signals whose binaural channel axis is not of size 2."""
+    brir = pf.Signal(np.ones((*cshape, 4800)), 44100)
+    expected_error_message = (
+        "The binaural channel axis given by caxis must have size 2.")
 
     with pytest.raises(ValueError, match=re.escape(expected_error_message)):
-        interaural_cross_correlation(brir)
+        interaural_cross_correlation_coefficient(brir, caxis=caxis)
 
 @pytest.mark.parametrize("max_lag", [-1e-3, np.nan])
 def test_iacc_rejects_invalid_max_lag(max_lag):
@@ -1549,25 +1566,28 @@ def test_iacc_rejects_invalid_max_lag(max_lag):
     expected_error_message = "max_lag must be finite and non-negative."
 
     with pytest.raises(ValueError, match=re.escape(expected_error_message)):
-        interaural_cross_correlation(brir, max_lag=max_lag)
+        interaural_cross_correlation_coefficient(brir, max_lag=max_lag)
 
-def test_iacc_rejects_unknown_time_range_string():
-    """Reject unknown time_range strings."""
+@pytest.mark.parametrize(
+    "invalid_time_range",
+    [
+        # strings are not supported
+        "early",
+        # list instead of tuple
+        [0, 0.08],
+        # wrong number of elements
+        (0,),
+        (0, 0.04, 0.08),
+    ],
+)
+def test_iacc_rejects_invalid_time_range(invalid_time_range):
+    """Reject time_range that is not a tuple (t1, t2)."""
     brir = pf.signals.noise(4800, rms=[1, 1], sampling_rate=44100, seed=0)
-    invalid_time_range = "middle"
-    expected_error_message = "time_range must be one of"
+    expected_error_message = "time_range must be a tuple (t1, t2)."
 
     with pytest.raises(ValueError, match=re.escape(expected_error_message)):
-        interaural_cross_correlation(brir, time_range=invalid_time_range)
-
-def test_iacc_rejects_invalid_time_range_type():
-    """Reject time_range that is neither a string nor a tuple (t1, t2)."""
-    brir = pf.signals.noise(4800, rms=[1, 1], sampling_rate=44100, seed=0)
-    invalid_time_range = [0, 0.08]  # list instead of tuple
-    expected_error_message = "Invalid time_range."
-
-    with pytest.raises(ValueError, match=re.escape(expected_error_message)):
-        interaural_cross_correlation(brir, time_range=invalid_time_range)
+        interaural_cross_correlation_coefficient(
+            brir, time_range=invalid_time_range)
 
 @pytest.mark.parametrize(
     "time_range",
@@ -1585,7 +1605,7 @@ def test_iacc_rejects_invalid_integration_interval(time_range):
     brir = pf.signals.noise(4800, rms=[1, 1], sampling_rate=44100, seed=0)
 
     with pytest.raises(ValueError, match="Invalid integration interval."):
-        interaural_cross_correlation(brir, time_range=time_range)
+        interaural_cross_correlation_coefficient(brir, time_range=time_range)
 
 def test_iacc_rejects_one_silent_ear():
     """
@@ -1596,7 +1616,7 @@ def test_iacc_rejects_one_silent_ear():
     brir.time[1] = 0
 
     with pytest.raises(ValueError, match="IACC is undefined"):
-        interaural_cross_correlation(brir)
+        interaural_cross_correlation_coefficient(brir)
 
 def test_iacc_returns_one_for_scaled_copy():
     """
@@ -1605,7 +1625,7 @@ def test_iacc_returns_one_for_scaled_copy():
     gain = -0.2
     brir = pf.signals.noise(4800, rms=[1, 1], sampling_rate=44100, seed=0)
     brir.time[1] = gain * brir.time[0]
-    result = interaural_cross_correlation(brir)
+    result = interaural_cross_correlation_coefficient(brir)
     npt.assert_allclose(result, 1.0, atol=1e-12)
 
 @pytest.mark.parametrize("delay_samples", [-5, 5])
@@ -1616,7 +1636,7 @@ def test_iacc_finds_delay_within_max_lag(delay_samples):
     brir = pf.signals.impulse(
         1000, delay=[100, 100 + delay_samples], sampling_rate=10000)
 
-    result = interaural_cross_correlation(brir)
+    result = interaural_cross_correlation_coefficient(brir)
     npt.assert_allclose(result, 1.0, atol=1e-12)
 
 def test_iacc_ignores_delay_outside_max_lag():
@@ -1626,8 +1646,9 @@ def test_iacc_ignores_delay_outside_max_lag():
     """
     brir = pf.signals.impulse(1000, delay=[100, 120], sampling_rate=10000)
 
-    result_default_lag = interaural_cross_correlation(brir)
-    result_large_lag = interaural_cross_correlation(brir, max_lag=3e-3)
+    result_default_lag = interaural_cross_correlation_coefficient(brir)
+    result_large_lag = interaural_cross_correlation_coefficient(
+        brir, max_lag=3e-3)
 
     npt.assert_allclose(result_default_lag, 0.0, atol=1e-12)
     npt.assert_allclose(result_large_lag, 1.0, atol=1e-12)
@@ -1647,12 +1668,13 @@ def test_iacc_calculates_known_reference_value():
         100, delay=[0, 10], amplitude=[0, 1], sampling_rate=1000)
     brir = direct + reflection
 
-    result = interaural_cross_correlation(brir)
+    result = interaural_cross_correlation_coefficient(brir)
     npt.assert_allclose(result, 1 / np.sqrt(2), atol=1e-12)
 
 def test_iacc_early_and_late_time_range():
     """
-    'early' and 'late' are separated at 80 ms.
+    The ISO 3382-1 intervals early (0, 0.08) and late (0.08, None) are
+    separated at 80 ms.
 
     Both ears have an identical impulse at 10 ms (early). In the late part,
     the left ear has an impulse at 200 ms and the right ear at 300 ms,
@@ -1664,8 +1686,10 @@ def test_iacc_early_and_late_time_range():
         5000, delay=[2000, 3000], sampling_rate=10000)
     brir = identical + different
 
-    iacc_early = interaural_cross_correlation(brir, time_range="early")
-    iacc_late = interaural_cross_correlation(brir, time_range="late")
+    iacc_early = interaural_cross_correlation_coefficient(
+        brir, time_range=(0, 0.08))
+    iacc_late = interaural_cross_correlation_coefficient(
+        brir, time_range=(0.08, None))
 
     npt.assert_allclose(iacc_early, 1.0, atol=1e-12)
     npt.assert_allclose(iacc_late, 0.0, atol=1e-12)
@@ -1684,7 +1708,8 @@ def test_iacc_late_integrates_up_to_end_of_long_signal():
         20000, delay=[15000, 15000], sampling_rate=10000)
     brir = different + identical
 
-    result = interaural_cross_correlation(brir, time_range="late")
+    result = interaural_cross_correlation_coefficient(
+        brir, time_range=(0.08, None))
     npt.assert_allclose(result, 0.5, atol=1e-12)
 
 def test_iacc_custom_time_range():
@@ -1694,8 +1719,8 @@ def test_iacc_custom_time_range():
     Both ears have an identical impulse at 30 ms. Additionally, the left
     ear has an impulse at 60 ms and the right ear at 70 ms. The interval
     (20 ms, 40 ms) contains only the identical impulse, hence IACC = 1.
-    The early interval (0 to 80 ms) contains all impulses, hence
-    IACC = 1 / sqrt(2 * 2) = 0.5.
+    The default time_range (0, None) uses the entire signal and contains
+    all impulses, hence IACC = 1 / sqrt(2 * 2) = 0.5.
     """
     identical = pf.signals.impulse(
         1000, delay=[300, 300], sampling_rate=10000)
@@ -1703,11 +1728,12 @@ def test_iacc_custom_time_range():
         1000, delay=[600, 700], sampling_rate=10000)
     brir = identical + different
 
-    iacc_custom = interaural_cross_correlation(brir, time_range=(0.02, 0.04))
-    iacc_early = interaural_cross_correlation(brir, time_range="early")
+    iacc_custom = interaural_cross_correlation_coefficient(
+        brir, time_range=(0.02, 0.04))
+    iacc_default = interaural_cross_correlation_coefficient(brir)
 
     npt.assert_allclose(iacc_custom, 1.0, atol=1e-12)
-    npt.assert_allclose(iacc_early, 0.5, atol=1e-12)
+    npt.assert_allclose(iacc_default, 0.5, atol=1e-12)
 
 def test_iacc_multichannel():
     """
@@ -1717,5 +1743,56 @@ def test_iacc_multichannel():
     delays = [[100, 100], [100, 200]]
     brir = pf.signals.impulse(1000, delay=delays, sampling_rate=10000)
 
-    result = interaural_cross_correlation(brir)
+    result = interaural_cross_correlation_coefficient(brir)
     npt.assert_allclose(result, [1.0, 0.0], atol=1e-12)
+
+@pytest.mark.parametrize("caxis", [0, -2])
+def test_iacc_caxis(caxis):
+    """
+    The binaural axis can be selected with caxis.
+
+    With cshape = (2, 2) and caxis = 0, the binaural pairs are the columns:
+    (100, 200) is delayed by 10 ms (IACC = 0) and (100, 100) is identical
+    (IACC = 1). With the default caxis = -1, the pairs are the rows:
+    (100, 100) gives IACC = 1 and (200, 100) gives IACC = 0.
+    """
+    delays = [[100, 100], [200, 100]]
+    brir = pf.signals.impulse(1000, delay=delays, sampling_rate=10000)
+
+    result = interaural_cross_correlation_coefficient(brir, caxis=caxis)
+    npt.assert_allclose(result, [0.0, 1.0], atol=1e-12)
+    result_default = interaural_cross_correlation_coefficient(brir)
+    npt.assert_allclose(result_default, [1.0, 0.0], atol=1e-12)
+
+def test_iacc_caxis_matches_single_pairs():
+    """Each pair along caxis gives the same IACC as computed on its own."""
+    brir = pf.signals.noise(
+        4800, rms=np.ones((3, 2, 4)), sampling_rate=44100, seed=0)
+    result = interaural_cross_correlation_coefficient(brir, caxis=1)
+
+    for i in range(3):
+        for j in range(4):
+            npt.assert_allclose(
+                result[i, j],
+                interaural_cross_correlation_coefficient(brir[i, :, j]),
+                atol=1e-12)
+
+@pytest.mark.parametrize("caxis", [0.5, True, "1"])
+def test_iacc_rejects_non_integer_caxis(caxis):
+    """Reject caxis that is not an integer."""
+    brir = pf.signals.noise(
+        4800, rms=np.ones((3, 2)), sampling_rate=44100, seed=0)
+    expected_error_message = "caxis must be an integer."
+
+    with pytest.raises(TypeError, match=re.escape(expected_error_message)):
+        interaural_cross_correlation_coefficient(brir, caxis=caxis)
+
+@pytest.mark.parametrize("caxis", [2, -3])
+def test_iacc_rejects_out_of_range_caxis(caxis):
+    """Reject caxis outside the range of the channel axes."""
+    brir = pf.signals.noise(
+        4800, rms=np.ones((3, 2)), sampling_rate=44100, seed=0)
+    expected_error_message = "caxis must be in the range [-2, 1]."
+
+    with pytest.raises(ValueError, match=re.escape(expected_error_message)):
+        interaural_cross_correlation_coefficient(brir, caxis=caxis)
