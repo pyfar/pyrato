@@ -1161,3 +1161,125 @@ def center_time(energy_decay_curve):
     )
 
     return center_time
+
+
+def interaural_cross_correlation_coefficient(
+        brir, caxis=-1, time_range=(0, None), max_lag=1e-3):
+    r"""
+    Calculate the interaural cross-correlation coefficient (IACC).
+
+    The IACC quantifies the similarity of the signals at the two ears
+    and is related to the perceived spaciousness and apparent source
+    width of a room [#isoIACC]_.
+
+    The interaural cross-correlation function is defined as
+
+    .. math::
+
+        \mathrm{IACF}_{t_1,t_2}(\tau) =
+        \frac{
+            \displaystyle \int_{t_1}^{t_2}
+            p_L(t)\,p_R(t+\tau)\,\mathrm{d}t
+        }{
+            \sqrt{
+                \displaystyle \int_{t_1}^{t_2}p_L^2(t)\,\mathrm{d}t
+                \int_{t_1}^{t_2}p_R^2(t)\,\mathrm{d}t
+            }
+        }
+
+    and the IACC is its maximum absolute value within the lag range
+    :math:`|\tau| \leq \tau_{\max}`:
+
+    .. math::
+
+        \mathrm{IACC}_{t_1,t_2} =
+        \max_{|\tau| \leq \tau_{\max}}
+        |\mathrm{IACF}_{t_1,t_2}(\tau)|
+
+    where :math:`p_L(t)` and :math:`p_R(t)` are the sound pressures at
+    the left and right ear.
+
+    Parameters
+    ----------
+    brir : pyfar.Signal
+        Binaural room impulse response with ``cshape = (..., 2, ...)``.
+        The channel axis given by `caxis` must have size 2, with the
+        left ear at index 0 and the right ear at index 1. Frequency
+        filtering must be applied beforehand.
+    caxis : int, optional
+        Index of the binaural channel axis of `brir` (left, right).
+        Negative indices count from the last channel axis. The default
+        is ``-1``.
+    time_range : tuple, optional
+        Integration interval ``(t1, t2)`` in seconds. If ``t2`` is
+        ``None``, integration continues to the end of the signal. The
+        default ``(0, None)`` uses the entire BRIR. ISO 3382-1 defines
+        the following intervals:
+        ``(0, 0.08)``
+            Early IACC (:math:`\mathrm{IACC}_E`), 0 to 80 ms.
+        ``(0.08, None)``
+            Late IACC (:math:`\mathrm{IACC}_L`), 80 ms to the end of
+            the signal. The signal must extend sufficiently beyond the
+            reverberation time.
+    max_lag : float, optional
+        Maximum lag :math:`|\tau|` in seconds. Defaults to 1 ms.
+
+    Returns
+    -------
+    iacc : numpy.ndarray
+        IACC in the range [0, 1]. The shape equals ``brir.cshape`` with
+        the axis `caxis` removed.
+
+    References
+    ----------
+    .. [#isoIACC] ISO 3382-1:2009 - Acoustics - Measurement of room acoustic
+                  parameters - Part 1: Performance spaces. Geneva, Switzerland:
+                  International Organization for Standardization.
+    """
+    if not isinstance(brir, pf.Signal):
+        raise TypeError("brir must be a pyfar.Signal.")
+    n_caxes = len(brir.cshape)
+    if not isinstance(caxis, (int, np.integer)) or isinstance(caxis, bool):
+        raise TypeError("caxis must be an integer.")
+    if not -n_caxes <= caxis < n_caxes:
+        raise ValueError(
+            f"caxis must be in the range [{-n_caxes}, {n_caxes - 1}].")
+    caxis = int(caxis) % n_caxes
+    if brir.cshape[caxis] != 2:
+        raise ValueError(
+            "The binaural channel axis given by caxis must have size 2.")
+    if not np.isfinite(max_lag) or max_lag < 0:
+        raise ValueError("max_lag must be finite and non-negative.")
+
+    # integration limits [t1, t2] in seconds
+    # t2 = None means integration up to the end of the signal
+    if not isinstance(time_range, tuple) or len(time_range) != 2:
+        raise ValueError("time_range must be a tuple (t1, t2).")
+    t1, t2 = time_range
+
+    start = int(np.ceil(t1 * brir.sampling_rate))
+    stop = (brir.n_samples if t2 is None
+            else int(np.ceil(t2 * brir.sampling_rate)))
+    if not 0 <= start < stop <= brir.n_samples:
+        raise ValueError("Invalid integration interval.")
+
+    # split into left and right ear and restrict both to [t1, t2]
+    time = np.moveaxis(brir.time, caxis, -2)[..., start:stop]
+    left = pf.Signal(time[..., 0, :], brir.sampling_rate)
+    right = pf.Signal(time[..., 1, :], brir.sampling_rate)
+
+    # denominator of the IACF: product of the energies of both ears
+    energy = np.sum(left.time**2, axis=-1) * np.sum(right.time**2, axis=-1)
+    if np.any(energy == 0):
+        raise ValueError("IACC is undefined for zero-energy signals.")
+
+    corr = pf.dsp.correlate(right, left)
+
+    # only lags within |tau| <= max_lag are considered (1 ms by default,
+    # which covers the maximum interaural time difference)
+    lag_mask = np.abs(corr.times) <= max_lag
+
+    iacc = np.max(np.abs(corr.time[..., lag_mask]), axis=-1) / np.sqrt(energy)
+
+    return np.clip(iacc, 0, 1).reshape(
+        brir.cshape[:caxis] + brir.cshape[caxis + 1:])
