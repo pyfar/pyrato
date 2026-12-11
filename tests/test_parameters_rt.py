@@ -62,3 +62,20 @@ def test_rt_from_edc_error():
 
     with pytest.raises(ValueError, match='is not a valid interval.'):
         ra.parameters.reverberation_time_linear_regression(edc_exp, T=T)
+
+
+def test_rt_from_edc_zero_tail_no_warning():
+    import warnings
+
+    times = np.linspace(0, 1.5, 2**9)
+    m = -60
+    edc_linear = 10**(times * m / 10)
+    edc_linear[-1] = 0.0
+    edc_exp = pf.TimeData(edc_linear, times)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', RuntimeWarning)
+        rt_est = ra.parameters.reverberation_time_linear_regression(
+            edc_exp, T='T30')
+    npt.assert_allclose(rt_est, 1.)
+
