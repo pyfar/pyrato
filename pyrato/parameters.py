@@ -83,7 +83,8 @@ def reverberation_time_linear_regression(
         upper = -5
         lower = -np.double(re.findall(r'\d+', T)) + upper
 
-    edcs_db = 10*np.log10(np.abs(energy_decay_curve.time))
+    with np.errstate(divide='ignore'):
+        edcs_db = 10*np.log10(np.abs(energy_decay_curve.time))
     times = energy_decay_curve.times
 
     reverberation_times = np.zeros(energy_decay_curve.cshape, dtype=float)
