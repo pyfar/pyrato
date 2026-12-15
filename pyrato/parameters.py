@@ -1161,3 +1161,76 @@ def center_time(energy_decay_curve):
     )
 
     return center_time
+
+
+def stage_support_early(energy_decay_curve):
+    r"""
+    Calculate the early stage support (:math:`ST_\mathrm{early}`).
+
+    The early stage support is a measure of the ease of ensemble playing on
+    a concert stage, i.e., how well musicians hear each other. It is defined
+    as the ratio of the sound energy reflected back to the stage from the
+    surrounding surfaces arriving between 20 ms and 100 ms to the energy of
+    the direct sound arriving within the first 10 ms, both measured at a
+    distance of 1 m from an omnidirectional source on the stage
+    [#isoStage]_.
+
+    The parameter is defined as
+
+    .. math::
+
+        ST_\mathrm{early} = 10 \log_{10} \frac{
+            \displaystyle \int_{0.02}^{0.1} p^2(t) \, dt
+        }{
+            \displaystyle \int_{0}^{0.01} p^2(t) \, dt
+        }
+
+    where :math:`p(t)` is the sound pressure of the room impulse response and
+    :math:`t = 0` is the arrival time of the direct sound. Here, the
+    parameter is efficiently computed from the EDC :math:`e(t)` directly by
+
+    .. math::
+
+        ST_\mathrm{early} = 10 \log_{10}
+            \frac{e(0.02) - e(0.1)}{e(0) - e(0.01)}.
+
+    Parameters
+    ----------
+    energy_decay_curve : pyfar.TimeData
+        Energy decay curve (EDC) of the room impulse response measured on
+        stage at 1 m distance from the source (time-domain signal). The EDC
+        must start at time zero, i.e., at the arrival of the direct sound,
+        and must be at least 100 ms long.
+
+    Returns
+    -------
+    stage_support_early : numpy.ndarray[float]
+        Early stage support (:math:`ST_\mathrm{early}`) in decibels,
+        shaped according to the channel shape of the input EDC.
+
+    References
+    ----------
+    .. [#isoStage] ISO 3382-1, Acoustics — Measurement of room acoustic
+        parameters — Part 1: Performance spaces, Annex C.
+
+    Examples
+    --------
+    Estimate the early stage support from a room impulse response filtered
+    in octave bands:
+
+    >>> import pyfar as pf
+    >>> import pyrato as ra
+    ...
+    >>> rir = pf.signals.files.room_impulse_response(sampling_rate=44100)
+    >>> rir = pf.dsp.filter.fractional_octave_bands(
+    >>>     rir, num_fractions=1, frequency_range=(250, 2e3))
+    >>> edc = ra.edc.energy_decay_curve_lundeby(rir)
+    ...
+    >>> ST_early = ra.parameters.stage_support_early(edc)
+    """
+
+    limits = np.array([0.0, 0.01, 0.02, 0.1])
+
+    return 10 * np.log10(_energy_ratio(limits,
+                                       energy_decay_curve,
+                                       energy_decay_curve))
