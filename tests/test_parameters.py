@@ -9,7 +9,7 @@ from pyrato.parameters import clarity
 from pyrato.parameters import sound_strength
 from pyrato.parameters import definition
 from pyrato.parameters import early_lateral_energy_fraction
-from pyrato.parameters import _energy_ratio
+from pyrato.parameters import energy_ratio
 from pyrato.parameters import late_lateral_sound_level
 
 from pyrato.parameters import speech_transmission_index_indirect
@@ -235,7 +235,7 @@ def test_definition_returns_zero_for_zero_signal(make_edc):
 
     The fixture clips all values to a small noise floor (min_energy),
     so the EDC is flat. The denominator becomes min_energy - 0 (since
-    np.inf maps to zero in _energy_ratio), and the numerator becomes
+    np.inf maps to zero in energy_ratio), and the numerator becomes
     min_energy - min_energy = 0. The result is therefore 0.0, not NaN.
     """
     edc = make_edc(energy=np.zeros(128), sampling_rate=1000)
@@ -290,7 +290,7 @@ def test_definition_values_for_given_ratio(make_edc):
     definition_value = energy_early/(energy_late+energy_early)
     np.testing.assert_allclose(result, definition_value, atol=1e-5)
 
-# _energy_ratio tests
+# energy_ratio tests
 @pytest.mark.parametrize(
     "limits",
     [[0.0, 0.001, 0.0, 0.005],
@@ -302,7 +302,7 @@ def test_energy_ratio_accepts_timedata_and_limits_returns_correct_shape(limits,
     """Test return shape of pyfar.TimeData and accepted limits input types."""
     energy = np.linspace((1,0.5),(0,0),1000).T
     edc = make_edc(energy=energy, sampling_rate=1000)
-    result = _energy_ratio(limits, edc, edc)
+    result = energy_ratio(limits, edc, edc)
     assert isinstance(result, np.ndarray)
     assert result.shape == edc.cshape
 
@@ -313,7 +313,7 @@ def test_energy_ratio_rejects_non_timedata_input():
     expected_message = "energy_decay_curve1 must be a pyfar.TimeData " \
     "or derived object."
     with pytest.raises(TypeError, match=expected_message):
-        _energy_ratio(limits, invalid_input, invalid_input)
+        energy_ratio(limits, invalid_input, invalid_input)
 
 def test_energy_ratio_rejects_if_second_edc_is_not_timedata(make_edc):
     """Reject if second EDC is of wrong type."""
@@ -323,14 +323,14 @@ def test_energy_ratio_rejects_if_second_edc_is_not_timedata(make_edc):
         TypeError,
         match="energy_decay_curve2 must be a pyfar.TimeData",
     ):
-        _energy_ratio(limits, edc, "invalid_type")
+        energy_ratio(limits, edc, "invalid_type")
 
 def test_energy_ratio_rejects_wrong_shape_limits(make_edc):
     """Limits array wrong shape."""
     edc = make_edc(energy=np.linspace(1, 0, 10), sampling_rate=1000)
     wrong_shape_limits = np.array([0.0, 0.001, 0.005])  # Only 3 elements
     with pytest.raises(ValueError, match="limits must have shape"):
-        _energy_ratio(wrong_shape_limits, edc, edc)
+        energy_ratio(wrong_shape_limits, edc, edc)
 
 def test_energy_ratio_rejects_wrong_type_limits(make_edc):
     """Rejects wrong limits type correctly."""
@@ -338,7 +338,7 @@ def test_energy_ratio_rejects_wrong_type_limits(make_edc):
     wrong_type_limits = "3, 2, 0.5, 1"  # string
     with pytest.raises(TypeError,
                        match="limits must be a numpy ndarray"):
-        _energy_ratio(wrong_type_limits, edc, edc)
+        energy_ratio(wrong_type_limits, edc, edc)
 
 def test_energy_ratio_computes_known_ratio_correctly(make_edc):
     """
@@ -353,7 +353,7 @@ def test_energy_ratio_computes_known_ratio_correctly(make_edc):
 
     # For linear EDC:
     limits = np.array([0.0, 0.001, 0.001, 0.002])
-    result = _energy_ratio(limits, edc, edc)
+    result = energy_ratio(limits, edc, edc)
     npt.assert_allclose(result, 1.0, atol=1e-12)
 
 def test_energy_ratio_np_inf_limits(make_edc):
@@ -366,7 +366,7 @@ def test_energy_ratio_np_inf_limits(make_edc):
     # For linear EDC:
     # should yield 0 - 0 / 1 - 0 = 0
     limits = np.array([0, np.inf, np.inf, np.inf])
-    result = _energy_ratio(limits, edc, edc)
+    result = energy_ratio(limits, edc, edc)
     npt.assert_allclose(result, 0.0, atol=1e-12)
 
 @pytest.mark.parametrize(
@@ -392,7 +392,7 @@ def test_energy_ratio_preserves_multichannel_shape_correctly(
     edc = make_edc(energy=multichannel_energy, sampling_rate=1000)
     limits = np.array([0.0, np.inf, 0.0, 0.003])
 
-    result = _energy_ratio(limits, edc, edc)
+    result = energy_ratio(limits, edc, edc)
 
     assert result.shape == edc.cshape
 
@@ -434,7 +434,7 @@ def test_energy_ratio_infinite_limits_multichannel(
     limits, _description = limits_config
     edc = make_edc(energy=multichannel_energy, sampling_rate=1000)
 
-    result = _energy_ratio(limits, edc, edc)
+    result = energy_ratio(limits, edc, edc)
 
     assert result.shape == edc.cshape
 
@@ -446,7 +446,7 @@ def test_energy_ratio_returns_nan_for_zero_denominator(make_edc):
     with pytest.warns(
         RuntimeWarning, match="invalid value encountered in divide",
     ):
-        result = _energy_ratio(limits, edc, edc)
+        result = energy_ratio(limits, edc, edc)
     assert np.isnan(result)
 
 def test_energy_ratio_matches_reference_case(make_edc):
@@ -476,7 +476,7 @@ def test_energy_ratio_matches_reference_case(make_edc):
         (np.exp(-a*lim1) - np.exp(-a*lim2))
     )
 
-    result = _energy_ratio(limits, edc, edc)
+    result = energy_ratio(limits, edc, edc)
     npt.assert_allclose(result, analytical_ratio, atol=1e-8)
 
 def test_energy_ratio_works_with_two_different_edcs(make_edc):
@@ -488,7 +488,7 @@ def test_energy_ratio_works_with_two_different_edcs(make_edc):
 
     limits = np.array([0.0, 0.002, 0.0, 0.004])
     # Expect a ratio != 1 because edc2 decays faster
-    ratio = _energy_ratio(limits, edc1, edc2)
+    ratio = energy_ratio(limits, edc1, edc2)
     assert not np.allclose(ratio, 1.0)
 
 def test_energy_ratio_rejects_limits_outside_time_range(make_edc):
@@ -503,7 +503,7 @@ def test_energy_ratio_rejects_limits_outside_time_range(make_edc):
         ValueError,
         match=r"limits\[0:2\] must be between 0 and",
     ):
-        _energy_ratio(limits_negative, edc1, edc2)
+        energy_ratio(limits_negative, edc1, edc2)
 
     # Test limit beyond signal length
     limits_too_large = np.array([0.0, 0.02, 0.02, max_time + 0.01])
@@ -511,7 +511,7 @@ def test_energy_ratio_rejects_limits_outside_time_range(make_edc):
         ValueError,
         match=r"limits\[2:4\] must be between 0 and",
     ):
-        _energy_ratio(limits_too_large, edc1, edc2)
+        energy_ratio(limits_too_large, edc1, edc2)
 
 def test_energy_ratio_handles_different_edc_lengths(make_edc):
     """Validation uses the shorter EDC's time range."""
@@ -525,11 +525,11 @@ def test_energy_ratio_handles_different_edc_lengths(make_edc):
         ValueError,
         match=r"limits\[2:4\] must be between 0 and",
     ):
-        _energy_ratio(limits, edc1, edc2)
+        energy_ratio(limits, edc1, edc2)
 
 def test_energy_ratio_with_clarity(make_edc):
     """
-    Test for _energy_ratio in-use of a RAP-function to check if an edc
+    Test for energy_ratio in-use of a RAP-function to check if an edc
     ending with NaN is handled correctly.
     """
     energy = np.ones(1000)
@@ -542,7 +542,7 @@ def test_energy_ratio_with_clarity(make_edc):
                         0.0,
                         early_time_limit_sec])
 
-    result = _energy_ratio(
+    result = energy_ratio(
         limits=limits,
         energy_decay_curve1=edc,
         energy_decay_curve2=edc,
@@ -551,7 +551,7 @@ def test_energy_ratio_with_clarity(make_edc):
 
 def test_energy_ratio_with_clarity_nan_limit(make_edc):
     """
-    Test for _energy_ratio in-use of a RAP-function to check if np.inf
+    Test for energy_ratio in-use of a RAP-function to check if np.inf
     are hanled correctly. Should return 1.
     """
     energy = np.ones(1000)
@@ -563,7 +563,7 @@ def test_energy_ratio_with_clarity_nan_limit(make_edc):
                         0.0,
                         np.inf])
 
-    result = _energy_ratio(
+    result = energy_ratio(
         limits=limits,
         energy_decay_curve1=edc,
         energy_decay_curve2=edc,
@@ -572,7 +572,7 @@ def test_energy_ratio_with_clarity_nan_limit(make_edc):
 
 def test_energy_ratio_handles_different_channel_shapes(make_edc):
     """
-    Test that _energy_ratio raises an error for EDCs with different channel
+    Test that energy_ratio raises an error for EDCs with different channel
     shapes.
     """
     # Create EDC with cshape (2,)
@@ -601,7 +601,27 @@ def test_energy_ratio_handles_different_channel_shapes(make_edc):
         match="energy_decay_curve1 and energy_decay_curve2 must have the same "
               "channel shape",
     ):
-        _energy_ratio(limits, edc1, edc2)
+        energy_ratio(limits, edc1, edc2)
+
+def test_energy_ratio_is_public():
+    """energy_ratio is part of the public API of pyrato.parameters."""
+    assert ra.parameters.energy_ratio is energy_ratio
+
+def test_energy_ratio_uses_edc1_for_denominator_and_edc2_for_numerator(
+        make_edc):
+    """
+    EDC1 gives the denominator and EDC2 gives the numerator.
+
+    With identical limits and EDC2 = 2 * EDC1, the ratio must be 2.
+    """
+    edc_vals = np.linspace(1, 0, 100)
+    edc1 = make_edc(energy=edc_vals, sampling_rate=1000)
+    edc2 = make_edc(energy=edc_vals, sampling_rate=1000)
+    edc2.time = 2 * edc2.time
+    limits = np.array([0.0, np.inf, 0.0, np.inf])
+
+    npt.assert_allclose(energy_ratio(limits, edc1, edc2), 2.0)
+    npt.assert_allclose(energy_ratio(limits, edc2, edc1), 0.5)
 
 
 # parameter early lateral energy fraction (JLF) tests
