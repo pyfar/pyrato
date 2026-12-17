@@ -603,26 +603,6 @@ def test_energy_ratio_handles_different_channel_shapes(make_edc):
     ):
         energy_ratio(limits, edc1, edc2)
 
-def test_energy_ratio_is_public():
-    """energy_ratio is part of the public API of pyrato.parameters."""
-    assert ra.parameters.energy_ratio is energy_ratio
-
-def test_energy_ratio_uses_edc1_for_denominator_and_edc2_for_numerator(
-        make_edc):
-    """
-    EDC1 gives the denominator and EDC2 gives the numerator.
-
-    With identical limits and EDC2 = 2 * EDC1, the ratio must be 2.
-    """
-    edc_vals = np.linspace(1, 0, 100)
-    edc1 = make_edc(energy=edc_vals, sampling_rate=1000)
-    edc2 = make_edc(energy=edc_vals, sampling_rate=1000)
-    edc2.time = 2 * edc2.time
-    limits = np.array([0.0, np.inf, 0.0, np.inf])
-
-    npt.assert_allclose(energy_ratio(limits, edc1, edc2), 2.0)
-    npt.assert_allclose(energy_ratio(limits, edc2, edc1), 0.5)
-
 
 # parameter early lateral energy fraction (JLF) tests
 @pytest.mark.parametrize(

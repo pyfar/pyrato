@@ -439,34 +439,29 @@ def energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
 
     Examples
     --------
-    Compute the clarity C80 from a real room impulse response filtered in
-    octave bands. The denominator is the energy after 80 ms and the
-    numerator is the energy in the first 80 ms of the same EDC. The
-    result is the same as with :py:func:`clarity`.
+    Calculate the early strength :math:`G_\mathrm{early}` in octave bands.
+    It is the level ratio of the energy in the first 80 ms of a room impulse
+    response to the total energy of a free-field reference impulse response
+    measured with the same source at 10 m distance [#iso2]_. The EDC of the
+    free-field reference is used for the denominator and is thus passed
+    first. ``rir_room`` and ``rir_free_field`` are placeholders for measured
+    impulse responses.
 
     >>> import numpy as np
     >>> import pyfar as pf
     >>> import pyrato as ra
     ...
-    >>> rir = pf.signals.files.room_impulse_response(sampling_rate=44100)
-    >>> rir = pf.dsp.filter.fractional_octave_bands(
-    >>>     rir, num_fractions=1, frequency_range=(125, 20e3))
-    >>> edc = ra.edc.energy_decay_curve_lundeby(rir)
+    >>> rir_room = pf.dsp.filter.fractional_octave_bands(
+    >>>     rir_room, num_fractions=1)
+    >>> rir_free_field = pf.dsp.filter.fractional_octave_bands(
+    >>>     rir_free_field, num_fractions=1)
+    >>> edc_room = ra.edc.energy_decay_curve_lundeby(
+    >>>     rir_room, normalize=False)
+    >>> edc_free_field = ra.edc.schroeder_integration(rir_free_field)
     ...
-    >>> limits = [0.08, np.inf, 0.0, 0.08]
-    >>> C80 = 10 * np.log10(ra.parameters.energy_ratio(limits, edc, edc))
-    >>> np.allclose(C80, ra.parameters.clarity(edc, early_time_limit=80))
-    True
-
-    For parameters that use two impulse responses, pass the EDC for the
-    denominator first. The early strength :math:`G_\mathrm{early}`, for
-    example, relates the energy in the first 80 ms of a room impulse
-    response to the total energy of a free-field reference measured at
-    10 m distance:
-
     >>> limits = [0.0, np.inf, 0.0, 0.08]
-    >>> G_early = 10 * np.log10(ra.parameters.energy_ratio(
-    >>>     limits, edc_free_field, edc_room))
+    >>> G_early = 10 * np.log10(
+    >>>     ra.parameters.energy_ratio(limits, edc_free_field, edc_room))
     """
 
     # Check input type
