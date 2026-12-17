@@ -363,86 +363,74 @@ def definition(energy_decay_curve, early_time_limit=50):
 
 def energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
     r"""
-    Calculate a generic energy ratio from one or two energy decay curves.
+    Calculate the energy ratio for the time limits from one or two energy
+    decay curves (EDC).
 
-    Many room acoustic parameters are defined as the ratio of the sound
-    energy in two time intervals of one or two impulse responses. This
-    function computes such ratios from the energy decay curves (EDCs) for
-    four freely selectable time limits. It thus gives a generic and
-    reusable way to compute energy based parameters without the need for a
-    separate implementation for each parameter.
+    A variety of room-acoustic parameters are defined by energy ratios derived
+    from one or two time-domain Energy Decay Curves (EDCs). These parameters
+    distinguish between time regions using the four provided limits, and some,
+    such as Strength (:math:`G`), Early lateral sound (:math:`J_\mathrm{LF}`),
+    and Late lateral sound (:math:`L_J`), require EDCs obtained from different
+    impulse-response measurements [#iso2]_.
 
-    This is particularly useful for stage acoustics and directional room
-    acoustic parameters, many of which are defined by energy ratios over
-    specific time intervals and can require EDCs from different impulse
-    response measurements, e.g., an omnidirectional and a figure-of-eight
-    microphone, or a room and a free-field reference measurement. Examples
-    are the early and late support (:math:`ST_\mathrm{early}`,
-    :math:`ST_\mathrm{late}`), early and late strength
-    (:math:`G_\mathrm{early}`, :math:`G_\mathrm{late}`), or strength
-    parameters with other integration limits [#iso2]_. The parameters
-    :py:func:`clarity`, :py:func:`definition`,
-    :py:func:`early_lateral_energy_fraction`,
-    :py:func:`late_lateral_sound_level`, and :py:func:`sound_strength` are
-    implemented with this function.
+    This function provides a generic way to calculate such parameters without
+    a separate implementation for each of them. This is particularly useful
+    for stage acoustics and directional room-acoustic parameters, e.g., early
+    and late support (:math:`ST_\mathrm{early}`, :math:`ST_\mathrm{late}`) or
+    early and late strength (:math:`G_\mathrm{early}`,
+    :math:`G_\mathrm{late}`), which are defined by energy ratios over specific
+    time intervals.
 
-    The energy ratio is defined as
+    Energy-Ratio is calculated as:
 
     .. math::
 
         ER = \frac{
-            \displaystyle \int_{t_3}^{t_4} p_2^2(t) \, \mathrm{d}t
+            \displaystyle \int_{lim3}^{lim4} p_2^2(t) \, dt
         }{
-            \displaystyle \int_{t_1}^{t_2} p_1^2(t) \, \mathrm{d}t
+            \displaystyle \int_{lim1}^{lim2} p_1^2(t) \, dt
         }
 
-    where :math:`[t_1, t_2, t_3, t_4]` are the time limits and
-    :math:`p_1(t)` and :math:`p_2(t)` are the sound pressures of the
-    impulse responses belonging to the first and second EDC. Here, the
+    where :math:`[lim1, ..., lim4]` are the time limits and :math:`p_1(t)` and
+    :math:`p_2(t)` are the pressures of the room impulse responses. Here, the
     energy ratio is efficiently computed from the EDCs :math:`e_1(t)` and
-    :math:`e_2(t)` directly by
+    :math:`e_2(t)` directly by:
 
     .. math::
 
         ER = \frac{
-            \displaystyle e_2(t_3) - e_2(t_4)
+            \displaystyle e_2(lim3) - e_2(lim4)
         }{
-            \displaystyle e_1(t_1) - e_1(t_2)
+            \displaystyle e_1(lim1) - e_1(lim2)
         }.
 
     By definition, the EDC represents the remaining energy up to
     :math:`\infty` and converges to zero, i.e., :math:`e(\infty)=0`.
     Thus, ``np.inf`` may be used as a limit to select the full
-    remaining energy of an EDC. Finite limits are rounded to the nearest
-    sample of the EDC.
+    remaining energy of an EDC.
 
     Parameters
     ----------
-    limits : numpy.ndarray, list, tuple
-        Four time limits :math:`[t_1, t_2, t_3, t_4]` in seconds, shape
-        (4,). The limits :math:`t_1` and :math:`t_2` define the time
-        interval of the denominator, which is evaluated on
-        `energy_decay_curve1`. The limits :math:`t_3` and :math:`t_4`
-        define the time interval of the numerator, which is evaluated on
-        `energy_decay_curve2`. Within each pair, the limits should be in
-        ascending order. Limits must be between 0 and the signal length of
-        the respective EDC or ``np.inf``.
+    limits : np.ndarray, list or tuple
+        Four time limits ``[lim1, lim2, lim3, lim4]`` in seconds, shape (4,).
+        ``lim1`` and ``lim2`` define the denominator (EDC1), ``lim3`` and
+        ``lim4`` define the numerator (EDC2). Each pair should be in ascending
+        order. Limits must be either numerical or np.inf.
     energy_decay_curve1 : pyfar.TimeData
         Energy decay curve 1 (EDC1) of the room impulse response
-        (time-domain signal) used for the denominator. The EDC must start
-        at time zero.
+        (time-domain signal), used for the denominator. The EDC must start at
+        time zero.
     energy_decay_curve2 : pyfar.TimeData
         Energy decay curve 2 (EDC2) of the room impulse response
-        (time-domain signal) used for the numerator. The EDC must start
-        at time zero. Both EDCs must have identical ``cshape``. Pass the
-        same EDC twice to compute a ratio from a single impulse response.
+        (time-domain signal), used for the numerator. The EDC must start at
+        time zero. Both EDCs must have identical ``cshape``. Pass the same EDC
+        twice to calculate a ratio from a single impulse response.
 
     Returns
     -------
-    energy_ratio : numpy.ndarray[float]
-        Energy ratio on a linear scale, shaped according to the channel
-        shape of the input EDCs. Use ``10 * np.log10(energy_ratio)`` to get
-        the ratio in decibels.
+    energy ratio : numpy.ndarray[float]
+        Energy ratio on a linear scale,
+        shaped according to the channel shape of the input EDC.
 
     References
     ----------
