@@ -194,9 +194,9 @@ def clarity(energy_decay_curve, early_time_limit=80):
                        0.0,
                        early_time_limit_sec])
 
-    return 10*np.log10(_energy_ratio(limits,
-                                     energy_decay_curve,
-                                     energy_decay_curve))
+    return 10*np.log10(energy_ratio(limits,
+                                    energy_decay_curve,
+                                    energy_decay_curve))
 
 
 def early_lateral_energy_fraction(energy_decay_curve_omni,
@@ -268,9 +268,9 @@ def early_lateral_energy_fraction(energy_decay_curve_omni,
 
     limits = np.array([0.0, 0.08, 0.005, 0.08])
 
-    return _energy_ratio(limits,
-                         energy_decay_curve_omni,
-                         energy_decay_curve_lateral)
+    return energy_ratio(limits,
+                        energy_decay_curve_omni,
+                        energy_decay_curve_lateral)
 
 
 
@@ -357,13 +357,13 @@ def definition(energy_decay_curve, early_time_limit=50):
 
     limits = np.array([0.0, np.inf, 0.0, early_time_limit_sec])
 
-    return _energy_ratio(limits,
-                         energy_decay_curve,
-                         energy_decay_curve)
+    return energy_ratio(limits,
+                        energy_decay_curve,
+                        energy_decay_curve)
 
-def _energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
+def energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
     r"""
-    Calculate the energy ratio for the time limits from two energy
+    Calculate the energy ratio for the time limits from one or two energy
     decay curves (EDC).
 
     A variety of room-acoustic parameters are defined by energy ratios derived
@@ -372,6 +372,14 @@ def _energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
     such as Strength (:math:`G`), Early lateral sound (:math:`J_\mathrm{LF}`),
     and Late lateral sound (:math:`L_J`), require EDCs obtained from different
     impulse-response measurements [#iso2]_.
+
+    This function provides a generic way to calculate such parameters without
+    a separate implementation for each of them. This is particularly useful
+    for stage acoustics and directional room-acoustic parameters, e.g., early
+    and late support (:math:`ST_\mathrm{early}`, :math:`ST_\mathrm{late}`) or
+    early and late strength (:math:`G_\mathrm{early}`,
+    :math:`G_\mathrm{late}`), which are defined by energy ratios over specific
+    time intervals.
 
     Energy-Ratio is calculated as:
 
@@ -382,9 +390,11 @@ def _energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
         }{
             \displaystyle \int_{lim1}^{lim2} p_1^2(t) \, dt
         }
-    where :math:`[lim1, ..., lim4]` are the time limits and :math:`p(t)` is the
-    pressure of a room impulse response. Here, the energy ratio is
-    efficiently computed from the EDC :math:`e(t)` directly by:
+
+    where :math:`[lim1, ..., lim4]` are the time limits and :math:`p_1(t)` and
+    :math:`p_2(t)` are the pressures of the room impulse responses. Here, the
+    energy ratio is efficiently computed from the EDCs :math:`e_1(t)` and
+    :math:`e_2(t)` directly by:
 
     .. math::
 
@@ -402,25 +412,56 @@ def _energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
     Parameters
     ----------
     limits : np.ndarray, list or tuple
-        Four time limits (:math:`t_e`) in seconds, shape (4,)
-        in ascending order. Limits must be either numerical or np.inf.
+        Four time limits ``[lim1, lim2, lim3, lim4]`` in seconds, shape (4,).
+        ``lim1`` and ``lim2`` define the denominator (EDC1), ``lim3`` and
+        ``lim4`` define the numerator (EDC2). Each pair should be in ascending
+        order. Limits must be either numerical or np.inf.
     energy_decay_curve1 : pyfar.TimeData
         Energy decay curve 1 (EDC1) of the room impulse response
-        (time-domain signal). The EDC must start at time zero.
+        (time-domain signal), used for the denominator. The EDC must start at
+        time zero.
     energy_decay_curve2 : pyfar.TimeData
         Energy decay curve 2 (EDC2) of the room impulse response
-        (time-domain signal). The EDC must start at time zero.
+        (time-domain signal), used for the numerator. The EDC must start at
+        time zero. Both EDCs must have identical ``cshape``. Pass the same EDC
+        twice to calculate a ratio from a single impulse response.
 
     Returns
     -------
     energy ratio : numpy.ndarray[float]
-        energy-ratio index (early-to-late energy ratio),
+        Energy ratio on a linear scale,
         shaped according to the channel shape of the input EDC.
 
     References
     ----------
     .. [#iso2] ISO 3382, Acoustics — Measurement of the reverberation time of
         rooms with reference to other acoustical parameters.
+
+    Examples
+    --------
+    Calculate the early strength :math:`G_\mathrm{early}` in octave bands.
+    It is the level ratio of the energy in the first 80 ms of a room impulse
+    response to the total energy of a free-field reference impulse response
+    measured with the same source at 10 m distance [#iso2]_. The EDC of the
+    free-field reference is used for the denominator and is thus passed
+    first. ``rir_room`` and ``rir_free_field`` are placeholders for measured
+    impulse responses.
+
+    >>> import numpy as np
+    >>> import pyfar as pf
+    >>> import pyrato as ra
+    ...
+    >>> rir_room = pf.dsp.filter.fractional_octave_bands(
+    >>>     rir_room, num_fractions=1)
+    >>> rir_free_field = pf.dsp.filter.fractional_octave_bands(
+    >>>     rir_free_field, num_fractions=1)
+    >>> edc_room = ra.edc.energy_decay_curve_lundeby(
+    >>>     rir_room, normalize=False)
+    >>> edc_free_field = ra.edc.schroeder_integration(rir_free_field)
+    ...
+    >>> limits = [0.0, np.inf, 0.0, 0.08]
+    >>> G_early = 10 * np.log10(
+    >>>     ra.parameters.energy_ratio(limits, edc_free_field, edc_room))
     """
 
     # Check input type
@@ -508,9 +549,7 @@ def _energy_ratio(limits, energy_decay_curve1, energy_decay_curve2):
     numerator = -np.diff(energy_decay_curve2_values, axis=-1)[..., 0]
     denominator = -np.diff(energy_decay_curve1_values, axis=-1)[..., 0]
 
-    energy_ratio = numerator / denominator
-
-    return energy_ratio
+    return numerator / denominator
 
 def late_lateral_sound_level(energy_decay_curve_free_field,
                        energy_decay_curve_room_lateral):
@@ -587,9 +626,9 @@ def late_lateral_sound_level(energy_decay_curve_free_field,
 
     limits = np.array([0.0, np.inf, 0.08, np.inf])
 
-    return 10 * np.log10(_energy_ratio(limits,
-                                       energy_decay_curve_free_field,
-                                       energy_decay_curve_room_lateral))
+    return 10 * np.log10(energy_ratio(limits,
+                                      energy_decay_curve_free_field,
+                                      energy_decay_curve_room_lateral))
 
 def sound_strength(energy_decay_curve_room,
              energy_decay_curve_free_field):
@@ -658,9 +697,9 @@ def sound_strength(energy_decay_curve_room,
 
     limits = np.array([0.0, np.inf, 0.0, np.inf])
 
-    return 10*np.log10(_energy_ratio(limits,
-                                     energy_decay_curve_free_field,
-                                     energy_decay_curve_room))
+    return 10*np.log10(energy_ratio(limits,
+                                    energy_decay_curve_free_field,
+                                    energy_decay_curve_room))
 
 
 def speech_transmission_index_indirect(
