@@ -1200,7 +1200,7 @@ def stage_support_late(energy_decay_curve):
         Energy decay curve (EDC) of the room impulse response measured on
         stage at 1 m distance from the source (time-domain signal). The EDC
         must start at time zero, i.e., at the arrival of the direct sound,
-        and must be at least 100 ms long.
+        and must be at least 1 s long.
 
     Returns
     -------
