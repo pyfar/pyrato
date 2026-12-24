@@ -1168,9 +1168,9 @@ def stage_support_late(energy_decay_curve):
     Calculate the late stage support (:math:`ST_\mathrm{late}`).
 
     The late stage support is a measure of the ease of ensemble playing on
-    a concert stage, i.e., how well musicians hear each other. It is defined
+    a concert stage, i.e., how reverberant a stage is perceived. It is defined
     as the ratio of the sound energy reflected back to the stage from the
-    surrounding surfaces arriving between 20 ms and 100 ms to the energy of
+    surrounding surfaces arriving between 100 ms and 1 s to the energy of
     the direct sound arriving within the first 10 ms, both measured at a
     distance of 1 m from an omnidirectional source on the stage
     [#isoStage]_.
@@ -1180,7 +1180,7 @@ def stage_support_late(energy_decay_curve):
     .. math::
 
         ST_\mathrm{late} = 10 \log_{10} \frac{
-            \displaystyle \int_{0.02}^{0.1} p^2(t) \, dt
+            \displaystyle \int_{0.1}^{1.0} p^2(t) \, dt
         }{
             \displaystyle \int_{0}^{0.01} p^2(t) \, dt
         }
@@ -1192,7 +1192,7 @@ def stage_support_late(energy_decay_curve):
     .. math::
 
         ST_\mathrm{late} = 10 \log_{10}
-            \frac{e(0.02) - e(0.1)}{e(0) - e(0.01)}.
+            \frac{e(0.1) - e(1.0)}{e(0) - e(0.01)}.
 
     Parameters
     ----------
@@ -1229,7 +1229,7 @@ def stage_support_late(energy_decay_curve):
     >>> ST_late = ra.parameters.stage_support_late(edc)
     """
 
-    limits = np.array([0.0, 0.01, 0.02, 0.1])
+    limits = np.array([0.0, 0.01, 0.1, 1.0])
 
     return 10 * np.log10(_energy_ratio(limits,
                                        energy_decay_curve,
