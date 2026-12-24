@@ -17,6 +17,8 @@ from pyrato.parameters import modulation_transfer_function
 from pyrato.parameters import _sti_calc
 from pyrato.parameters import _ambient_noise_correction
 from pyrato.parameters import center_time
+from pyrato.parameters import stage_support_late
+
 # parameter clarity tests
 @pytest.mark.parametrize(
     ("energy", "expected_shape"),
@@ -1504,3 +1506,96 @@ def test_center_time_nan_tail_returns_finite_result(make_edc):
     result = center_time(edc)
 
     assert np.all(np.isfinite(result))
+
+
+# late stage support tests
+@pytest.mark.parametrize(
+    ("energy", "expected_shape"),
+    [
+        # 1D single channel
+        (np.linspace(1, 0, 1000), (1,)),
+        # 2D two channels
+        (np.linspace((1, 0.5), (0, 0), 1000).T, (2,)),
+        # 3D multichannel (2x3 channels)
+        (np.linspace(1, 0, 1000) * np.ones((2, 3, 1)), (2, 3)),
+    ],
+)
+def test_stage_support_late_accepts_timedata_and_returns_correct_shape(
+    energy, expected_shape, make_edc,
+):
+    """Test return shape and type of pyfar.TimeData input."""
+    edc = make_edc(energy=energy, sampling_rate=1000)
+    result = stage_support_late(edc)
+    assert isinstance(result, np.ndarray)
+    assert result.shape == expected_shape
+    assert result.shape == edc.cshape
+
+def test_stage_support_late_rejects_non_timedata():
+    """Reject wrong input type."""
+    with pytest.raises(TypeError,
+                       match="energy_decay_curve1 must be a pyfar.TimeData"):
+        stage_support_late(np.linspace(1, 0, 1000))
+
+def test_stage_support_late_rejects_too_short_edc(make_edc):
+    """Reject EDC shorter than the upper time limit of 100 ms."""
+    edc = make_edc(energy=np.linspace(1, 0, 50), sampling_rate=1000)
+    with pytest.raises(ValueError, match="must be between 0 and"):
+        stage_support_late(edc)
+
+def test_stage_support_late_values_for_given_ratio(make_edc):
+    r"""Late stage support for direct sound and one reflection.
+
+    Direct sound at 0 ms and a single reflection at 50 ms with known
+    energies. Energy at 15 ms (between both windows) and 150 ms (after
+    100 ms) must not contribute:
+
+        ST_late = 10 * log10(E_reflection / E_direct)
+    """
+    energy_direct = 1.0
+    energy_reflection = 0.1
+    energy = np.zeros((1, 1000))
+    edc = make_edc(energy=energy, sampling_rate=1000, normalize=False)
+    edc.time[..., :] = 0
+    edc.time[..., 0] = energy_direct
+    edc.time[..., 15] = 0.7   # between 10 and 20 ms: ignored
+    edc.time[..., 50] = energy_reflection
+    edc.time[..., 150] = 0.3  # after 100 ms: ignored
+    edc = ra.edc.schroeder_integration(edc, is_energy=True)
+    result = stage_support_late(edc)
+    expected = 10 * np.log10(energy_reflection / energy_direct)
+    npt.assert_allclose(result, expected, atol=1e-10)
+
+def test_stage_support_late_exponential_decay_analytical(make_edc):
+    r"""Late stage support for exponential EDC matches analytical solution.
+
+    For e(t) = exp(-alpha * t) with alpha = 13.8155 / RT60:
+
+        ST_late = 10 * log10(
+            (e(0.02) - e(0.1)) / (e(0) - e(0.01)))
+    """
+    rt60 = 1.5
+    sampling_rate = 1000
+    total_samples = 2000
+    edc = make_edc(rt=rt60, sampling_rate=sampling_rate,
+                   total_samples=total_samples)
+    result = stage_support_late(edc)
+
+    # Analytical expected value
+    a = 13.8155 / rt60
+    expected = 10 * np.log10(
+        (np.exp(-a * 0.02) - np.exp(-a * 0.1)) / (1 - np.exp(-a * 0.01)))
+    npt.assert_allclose(result, expected, atol=1e-5)
+
+def test_stage_support_late_is_independent_of_scaling(make_edc):
+    """Scaling the EDC by a constant does not change the result."""
+    edc = make_edc(rt=1.5, sampling_rate=1000, total_samples=2000)
+    scaled = pf.TimeData(edc.time * 42, edc.times)
+    npt.assert_allclose(
+        stage_support_late(edc), stage_support_late(scaled))
+
+def test_stage_support_late_returns_nan_for_zero_signal():
+    """Return NaN for zero energy (division by zero)."""
+    edc = pf.TimeData(np.zeros((1, 200)), np.arange(200) / 1000)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        result = stage_support_late(edc)
+    assert np.isnan(result)
