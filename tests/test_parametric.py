@@ -544,3 +544,34 @@ def test_reflection_sequence_toa_weight():
 
     signal = np.squeeze(seq.time)
     npt.assert_allclose(signal[signal != 0], raw_amps * weights)
+
+
+def test_diffuse_field_correlation():
+    """Check the DC limit, first zero and negative lobe at a 1 m spacing."""
+    frequencies = [0, 85, 170, 255]
+    result = parametric.diffuse_field_correlation(
+        1, frequencies, speed_of_sound=340)
+    assert isinstance(result, pf.FrequencyData)
+    npt.assert_array_equal(result.frequencies, frequencies)
+    npt.assert_allclose(
+        result.freq, [[1, 2 / np.pi, 0, -2 / (3 * np.pi)]], atol=1e-15)
+
+
+def test_diffuse_field_correlation_distances():
+    """Evaluate every frequency for each distance with default sound speed."""
+    c = pf.constants.reference_speed_of_sound
+    result = parametric.diffuse_field_correlation([[0, 0.5]], [c / 2, c])
+    assert result.cshape == (1, 2)
+    npt.assert_allclose(result.freq, [[[1, 1], [2 / np.pi, 0]]], atol=1e-15)
+
+
+@pytest.mark.parametrize(('distance', 'frequencies', 'speed', 'message'), [
+    ([0, -1], [100], 340, 'distance'),
+    (1, [-1, 100], 340, 'frequencies'),
+    (1, [[100]], 340, 'frequencies'),
+    (1, [100], 0, 'speed_of_sound'),
+])
+def test_diffuse_field_correlation_invalid(
+        distance, frequencies, speed, message):
+    with pytest.raises(ValueError, match=message):
+        parametric.diffuse_field_correlation(distance, frequencies, speed)
