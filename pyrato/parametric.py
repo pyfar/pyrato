@@ -812,3 +812,67 @@ def random_reflection_sequence(
     sequence[unique_samples] = amplitudes
 
     return pf.Signal(sequence, sampling_rate)
+
+
+def diffuse_field_correlation(
+        distance: float | np.ndarray,
+        frequencies: np.ndarray | List,
+        speed_of_sound: float | None = None,
+    ) -> pf.FrequencyData:
+    r"""Calculate the spatial pressure correlation in a diffuse sound field.
+
+    For two omnidirectional receivers in an isotropic three-dimensional
+    sound field, the normalized correlation is given by [#]_
+
+    .. math::
+        \rho(d, f) = \frac{\sin(kd)}{kd}, \quad k = 2\pi f / c,
+
+    where :math:`d` is the receiver spacing, :math:`f` the frequency and
+    :math:`c` the speed of sound. At zero frequency or spacing the
+    correlation is one.
+
+    Parameters
+    ----------
+    distance : float, array_like
+        Distance between the receivers in meters.
+    frequencies : array_like
+        One-dimensional array of frequencies in Hz.
+    speed_of_sound : float, optional
+        Speed of sound in m/s. The default is
+        :py:data:`~pyfar.constants.reference_speed_of_sound`.
+
+    Returns
+    -------
+    correlation : pyfar.FrequencyData
+        The signed correlation at all frequencies for each distance.
+        The channel shape matches the shape of ``distance`` for array inputs.
+
+    Examples
+    --------
+    Calculate the correlation for two microphones spaced 10 cm apart.
+
+    >>> import pyrato
+    >>> result = pyrato.parametric.diffuse_field_correlation(0.1, [500, 1000])
+
+    References
+    ----------
+    .. [#] H. Kuttruff, Room acoustics, 7th Ed. Taylor & Francis, 2024,
+           Section 3.7.
+
+    """
+    if speed_of_sound is None:
+        speed_of_sound = pf.constants.reference_speed_of_sound
+    if speed_of_sound <= 0:
+        raise ValueError("speed_of_sound must be positive.")
+
+    distance = np.asarray(distance, dtype=float)
+    frequencies = np.asarray(frequencies, dtype=float)
+    if np.any(distance < 0):
+        raise ValueError("distance must be non-negative.")
+    if frequencies.ndim != 1 or np.any(frequencies < 0):
+        raise ValueError("frequencies must be a non-negative 1D array.")
+
+    # NumPy's sinc includes a factor of pi and handles the limit at zero.
+    correlation = np.sinc(
+        2 * distance[..., None] * frequencies / speed_of_sound)
+    return pf.FrequencyData(correlation, frequencies)

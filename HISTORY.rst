@@ -7,6 +7,7 @@ unreleased
 
 Added:
 ^^^^^^
+- Added ``pyrato.parametric.diffuse_field_correlation`` for the spatial pressure correlation in a diffuse sound field (issue #89).
 - Added a function to sample times of arrivals of reflections based on a Poisson process (PR #176)
 - Added a function to sample the amplitude or sign of reflections (PR #176)
 - Added functions to calculate the average total number of reflections in a room and their density. (PR #174)
